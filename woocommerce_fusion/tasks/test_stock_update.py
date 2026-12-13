@@ -35,7 +35,7 @@ class TestWooCommerceStockSync(FrappeTestCase):
 			frappe._dict(warehouse="Warehouse B", actual_qty=10),
 			frappe._dict(warehouse="Warehouse C", actual_qty=20),
 		]
-		mock_frappe.get_list.return_value = bin_list
+		mock_frappe.get_all.return_value = bin_list
 
 		# Set up mock return values
 		mock_frappe.get_cached_doc.side_effect = [
@@ -101,7 +101,7 @@ class TestWooCommerceStockSync(FrappeTestCase):
 			frappe._dict(warehouse="Warehouse A", actual_qty=5),
 			frappe._dict(warehouse="Warehouse B", actual_qty=10),
 		]
-		mock_frappe.get_list.return_value = bin_list
+		mock_frappe.get_all.return_value = bin_list
 
 		# Set up mock return values
 		mock_frappe.get_cached_doc.return_value = frappe._dict(
@@ -192,7 +192,7 @@ class TestWooCommerceStockSync(FrappeTestCase):
 		Without this the product keeps the stock level of its last sync and stays on sale
 		"""
 		mock_frappe.get_doc.return_value = self._disabled_item()
-		mock_frappe.get_list.return_value = [frappe._dict(warehouse="Warehouse A", actual_qty=5)]
+		mock_frappe.get_all.return_value = [frappe._dict(warehouse="Warehouse A", actual_qty=5)]
 		mock_frappe.get_cached_doc.return_value = self._server(1)
 
 		mock_api_instance = MagicMock()
@@ -208,7 +208,7 @@ class TestWooCommerceStockSync(FrappeTestCase):
 	@patch("woocommerce_fusion.tasks.stock_update.APIWithRequestLogging", autospec=True)
 	def test_a_disabled_item_is_left_alone_by_default(self, mock_wc_api, mock_frappe):
 		mock_frappe.get_doc.return_value = self._disabled_item()
-		mock_frappe.get_list.return_value = [frappe._dict(warehouse="Warehouse A", actual_qty=5)]
+		mock_frappe.get_all.return_value = [frappe._dict(warehouse="Warehouse A", actual_qty=5)]
 		mock_frappe.get_cached_doc.return_value = self._server(0)
 
 		mock_api_instance = MagicMock()
@@ -217,6 +217,28 @@ class TestWooCommerceStockSync(FrappeTestCase):
 		update_stock_levels_on_woocommerce_site("some_item_code")
 
 		mock_api_instance.put.assert_not_called()
+
+	@patch("woocommerce_fusion.tasks.stock_update.frappe")
+	@patch("woocommerce_fusion.tasks.stock_update.APIWithRequestLogging", autospec=True)
+	def test_stock_is_pushed_when_the_submitting_user_may_not_read_bins(self, mock_wc_api, mock_frappe):
+		"""
+		The push runs as the user who submitted the stock document. A user without read
+		access to Bin must not keep the shop from learning about the new stock level.
+		"""
+		item = self._disabled_item()
+		item.disabled = 0
+		mock_frappe.get_doc.return_value = item
+		mock_frappe.get_list.side_effect = PermissionError
+		mock_frappe.get_all.return_value = [frappe._dict(warehouse="Warehouse A", actual_qty=5)]
+		mock_frappe.get_cached_doc.return_value = self._server(0)
+
+		mock_api_instance = MagicMock()
+		mock_api_instance.put.return_value = Mock(status_code=200)
+		mock_wc_api.return_value = mock_api_instance
+
+		update_stock_levels_on_woocommerce_site("some_item_code")
+
+		self.assertEqual(mock_api_instance.put.call_args.kwargs["data"], {"stock_quantity": 5})
 
 	@patch("woocommerce_fusion.tasks.stock_update.frappe")
 	@patch("woocommerce_fusion.tasks.stock_update.APIWithRequestLogging", autospec=True)
@@ -238,7 +260,7 @@ class TestWooCommerceStockSync(FrappeTestCase):
 		]
 		server = self._server(0)
 		mock_frappe.get_doc.return_value = item
-		mock_frappe.get_list.return_value = bins
+		mock_frappe.get_all.return_value = bins
 		mock_frappe.get_cached_doc.return_value = server
 		mock_frappe.get_hooks.return_value = ["some_app.add_store_stock"]
 
