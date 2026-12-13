@@ -9,6 +9,8 @@ from woocommerce_fusion.tasks.utils import (
 
 verify_ssl = not frappe._dev_server
 
+BEFORE_STOCK_WRITE_HOOK = "woocommerce_fusion_before_stock_write"
+
 
 def update_stock_levels_for_woocommerce_item(doc, method):
 	if not frappe.flags.in_test:
@@ -141,6 +143,14 @@ def update_stock_levels_on_woocommerce_site(item_code: str):
 					if item.disabled
 					else math.floor(qty_in_stock_uom / conversion_factor)
 				}
+
+				# Other apps may add fields to the stock write, for example metadata with the
+				# stock of a warehouse the shop does not sell from. The batch API below sends
+				# the quantity only, so such additions are lost while it is enabled.
+				for hook in frappe.get_hooks(BEFORE_STOCK_WRITE_HOOK) or []:
+					frappe.get_attr(hook)(
+						item=item, bins=bins, woocommerce_server=wc_server, data=data_to_post
+					)
 
 				try:
 					parent_item_id = item.variant_of

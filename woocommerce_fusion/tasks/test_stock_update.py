@@ -218,6 +218,52 @@ class TestWooCommerceStockSync(FrappeTestCase):
 
 		mock_api_instance.put.assert_not_called()
 
+	@patch("woocommerce_fusion.tasks.stock_update.frappe")
+	@patch("woocommerce_fusion.tasks.stock_update.APIWithRequestLogging", autospec=True)
+	def test_before_stock_write_hooks_can_extend_the_payload(self, mock_wc_api, mock_frappe):
+		"""
+		Another app can send more than the sellable quantity, for example the stock of a
+		warehouse the shop does not sell from
+		"""
+		item = frappe._dict(
+			woocommerce_servers=[
+				frappe._dict(woocommerce_id=1, woocommerce_server="woo1.example.com", enabled=1),
+			],
+			is_stock_item=1,
+			disabled=0,
+		)
+		bins = [
+			frappe._dict(warehouse="Warehouse A", actual_qty=5),
+			frappe._dict(warehouse="Store", actual_qty=3),
+		]
+		server = self._server(0)
+		mock_frappe.get_doc.return_value = item
+		mock_frappe.get_list.return_value = bins
+		mock_frappe.get_cached_doc.return_value = server
+		mock_frappe.get_hooks.return_value = ["some_app.add_store_stock"]
+
+		def add_store_stock(*, item, bins, woocommerce_server, data):
+			data["meta_data"] = [{"key": "store_stock", "value": bins[1].actual_qty}]
+
+		hook = Mock(side_effect=add_store_stock)
+		mock_frappe.get_attr.return_value = hook
+
+		mock_api_instance = MagicMock()
+		mock_api_instance.put.return_value = Mock(status_code=200)
+		mock_wc_api.return_value = mock_api_instance
+
+		update_stock_levels_on_woocommerce_site("some_item_code")
+
+		mock_frappe.get_hooks.assert_called_once_with("woocommerce_fusion_before_stock_write")
+		mock_frappe.get_attr.assert_called_once_with("some_app.add_store_stock")
+		self.assertEqual(hook.call_args.kwargs["item"], item)
+		self.assertEqual(hook.call_args.kwargs["bins"], bins)
+		self.assertEqual(hook.call_args.kwargs["woocommerce_server"], server)
+		self.assertEqual(
+			mock_api_instance.put.call_args.kwargs["data"],
+			{"stock_quantity": 5, "meta_data": [{"key": "store_stock", "value": 3}]},
+		)
+
 	@patch("woocommerce_fusion.tasks.stock_update.frappe.db.exists", return_value=True)
 	@patch("woocommerce_fusion.tasks.stock_update.frappe.db.get_all", return_value=[])
 	@patch("woocommerce_fusion.tasks.stock_update.frappe.enqueue")
