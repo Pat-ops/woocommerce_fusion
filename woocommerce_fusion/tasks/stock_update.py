@@ -91,7 +91,9 @@ def update_stock_levels_on_woocommerce_site(item_code: str):
 	if len(item.woocommerce_servers) == 0 or not item.is_stock_item:
 		return False
 	else:
-		bins = frappe.get_list(
+		# get_all, not get_list: this runs as the user who submitted the stock document,
+		# and the shop needs the new stock level whether or not that user may read Bin.
+		bins = frappe.get_all(
 			"Bin", {"item_code": item_code}, ["name", "warehouse", "reserved_qty", "actual_qty"]
 		)
 
