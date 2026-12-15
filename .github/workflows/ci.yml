@@ -113,18 +113,51 @@ jobs:
           # Start Playground and explicitly set the port to match the Caddy reverse_proxy.
           npx @wp-playground/cli server --blueprint wp_woo_blueprint.json --port=9400 --site-url=https://woo-test.localhost > playground.log 2>&1 &
           
-          echo "--- Waiting for servers to become available (up to 240s) ---"
-          # Wait for the server to respond, and dump logs if it fails.
-          timeout 240s bash -c 'until curl -k --output /dev/null --silent --head --fail https://woo-test.localhost; do printf "."; sleep 2; done' || {
-            echo "\n\n--- Timeout reached! Server did not start. Displaying logs for debugging: ---"
-            echo "\n--- Caddy Logs (caddy.log) ---"
+          PLAYGROUND_PID=$!
+
+          show_logs() {
+            echo "--- Caddy Logs (caddy.log) ---"
             sudo cat caddy.log
-            echo "\n--- WordPress Playground Logs (playground.log) ---"
+            echo "--- WordPress Playground Logs (playground.log) ---"
             cat playground.log
-            exit 1
           }
-          
-          echo "\nServers are up and running!"
+
+          echo "--- Waiting for the Playground blueprint to finish (up to 600s) ---"
+          # The site answers requests long before the blueprint has installed WooCommerce and
+          # created the API key, and requests in that window slow the blueprint down a lot.
+          # Playground prints "Ready!" once every blueprint step is done.
+          for _ in $(seq 1 300); do
+            if grep -q "Ready!" playground.log; then
+              break
+            fi
+            if ! kill -0 "$PLAYGROUND_PID" 2>/dev/null; then
+              echo "Playground exited before it was ready."
+              show_logs
+              exit 1
+            fi
+            printf "."
+            sleep 2
+          done
+          echo
+
+          if ! grep -q "Ready!" playground.log; then
+            echo "--- Timeout reached! The blueprint did not finish. ---"
+            show_logs
+            exit 1
+          fi
+
+          echo "--- Checking that the WooCommerce REST API answers through Caddy ---"
+          # Playground answers its very first request with a redirect to the same address.
+          # --location takes that one here, so that it does not hit the first request of a test.
+          if ! curl -k --silent --show-error --location https://woo-test.localhost/wp-json/ |
+            python3 -c 'import json, sys; sys.exit(0 if "wc/v3" in json.load(sys.stdin)["namespaces"] else 1)'; then
+            echo "The WooCommerce REST namespace wc/v3 is missing."
+            show_logs
+            exit 1
+          fi
+
+          show_logs
+          echo "Servers are up and running!"
 
       - name: Run Unit Tests
         working-directory: /home/runner/frappe-bench

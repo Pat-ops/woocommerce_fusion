@@ -1,6 +1,5 @@
 {
   "landingPage": "/wp-admin/",
-  "login": true,
   "steps": [
     {
       "step": "installPlugin",
