@@ -147,9 +147,9 @@ jobs:
           fi
 
           echo "--- Checking that the WooCommerce REST API answers through Caddy ---"
-          # --location and the cookie jar follow the auto-login redirect of the blueprint.
-          if ! curl -k --silent --show-error --location --cookie-jar cookies.txt --cookie cookies.txt \
-            https://woo-test.localhost/wp-json/ |
+          # Playground answers its very first request with a redirect to the same address.
+          # --location takes that one here, so that it does not hit the first request of a test.
+          if ! curl -k --silent --show-error --location https://woo-test.localhost/wp-json/ |
             python3 -c 'import json, sys; sys.exit(0 if "wc/v3" in json.load(sys.stdin)["namespaces"] else 1)'; then
             echo "The WooCommerce REST namespace wc/v3 is missing."
             show_logs
