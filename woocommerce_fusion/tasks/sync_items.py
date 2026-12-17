@@ -226,10 +226,15 @@ def normalise_child_rows(rows, child_doctype: str) -> list[dict]:
 
 def set_mapped_field_value(item: Item, fieldname: str, value) -> bool:
 	"""
-	Write a mapped value to an ERPNext Item field. Returns True only if the value actually changed.
+	Write a mapped value to an ERPNext Item field. Returns True only if the value actually changed:
+	a needless save bumps `Item.modified`, which makes the Item look newer than the product on the next
 	run and flips the sync direction.
 	"""
 	field = item.meta.get_field(fieldname)
+
+	# WooCommerce sends numbers as strings ("0.03", "" when unset), which never equal the Item's float
+	if field and field.fieldtype in ("Float", "Currency", "Percent", "Int", "Check"):
+		value = item.cast(value, field)
 
 	if field and field.fieldtype in table_fields:
 		if normalise_child_rows(item.get(fieldname), field.options) == normalise_child_rows(
