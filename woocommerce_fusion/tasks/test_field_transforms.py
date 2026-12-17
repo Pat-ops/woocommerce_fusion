@@ -127,6 +127,28 @@ class TestSetMappedFieldValue(FrappeTestCase):
 		self.assertTrue(set_mapped_field_value(item, "description", "A better widget"))
 		self.assertEqual(item.description, "A better widget")
 
+	def test_numeric_string_from_woocommerce_is_not_dirty(self):
+		"""
+		WooCommerce sends numbers such as `weight` as strings, "" when unset. Compared raw against the
+		Item's float they always differed, so every pull saved the Item.
+		"""
+		self.assertFalse(
+			set_mapped_field_value(
+				frappe.get_doc({"doctype": "Item", "weight_per_unit": 0.0}), "weight_per_unit", ""
+			)
+		)
+		self.assertFalse(
+			set_mapped_field_value(
+				frappe.get_doc({"doctype": "Item", "weight_per_unit": 0.03}), "weight_per_unit", "0.03"
+			)
+		)
+
+	def test_changed_numeric_string_is_written_as_a_number(self):
+		item = frappe.get_doc({"doctype": "Item", "weight_per_unit": 0.03})
+
+		self.assertTrue(set_mapped_field_value(item, "weight_per_unit", "0.5"))
+		self.assertEqual(item.weight_per_unit, 0.5)
+
 	def test_unchanged_child_table_is_not_dirty(self):
 		"""
 		Rows built by a transform have no name/idx/parent, so a naive comparison against the stored
